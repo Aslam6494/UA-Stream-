@@ -2,7 +2,8 @@ import type { ChannelGroup, RawChannelEntry, StreamSource, TvChannel } from '../
 
 /**
  * Optional backend API base URL (e.g. 'https://your-relay.example.com').
- * Leave empty '' for pure static / Samsung Tizen TV mode with zero server dependency.
+ * Leave empty '' to use the same-origin API when hosted over http(s), and
+ * pure static / Samsung Tizen TV mode (direct fetching) otherwise.
  */
 export const API_BASE_URL = '';
 
@@ -284,9 +285,18 @@ const GROUP_PRIORITY_ORDER: Record<ChannelGroup, number> = {
 };
 
 export function getApiUrl(path: string): string | null {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const base = API_BASE_URL.trim().replace(/\/+$/, '');
-  if (!base) return null;
-  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+  if (base) return `${base}${normalizedPath}`;
+  // Hosted over http(s) (e.g. Azure): use the same-origin server API.
+  // Static/Tizen mode (file: or no window) keeps direct fetching with no backend.
+  if (
+    typeof window !== 'undefined' &&
+    (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+  ) {
+    return normalizedPath;
+  }
+  return null;
 }
 
 function normalizeChannelKey(name: string): string {
@@ -458,7 +468,7 @@ function classifyRangdhonuCat(cat: string, name: string): {
     'sangsad',
   ];
 
-  if (bdNames.some((b) => n.includes(b))) {
+  if (c === 'bangladesh' || bdNames.some((b) => n.includes(b))) {
     return {
       group: 'bangladesh',
       groupLabel: 'Bangladesh',
