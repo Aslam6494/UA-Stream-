@@ -18,6 +18,15 @@ const RANGDHONU_WORKERS: Record<string, string> = {
   w2: 'https://live.indiansserials.com',
 };
 
+// Fallback Bangladesh catalogue used when the Rangdhonu catalogue is
+// unreachable from the server (e.g. Cloudflare blocks datacentre IPs).
+const PRIMARY_BD_CHANNELS_URL =
+  'https://raw.githubusercontent.com/famelack/famelack-data/main/tv/countries/bd.json';
+
+// Last non-empty Rangdhonu catalogue seen by this process, so a transient
+// upstream block does not empty the channel list.
+let lastGoodRangdhonuChannels: unknown[] = [];
+
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',
   'localhost.localdomain',
@@ -441,9 +450,47 @@ async function startServer() {
       ),
     ]);
 
+    let channels: unknown[] = Array.isArray(catalog?.channels) ? catalog.channels : [];
+
+    if (channels.length > 0) {
+      lastGoodRangdhonuChannels = channels;
+    } else if (lastGoodRangdhonuChannels.length > 0) {
+      channels = lastGoodRangdhonuChannels;
+    } else {
+      // Rangdhonu catalogue is unreachable from the server (Cloudflare
+      // returns an HTML block page to datacentre IPs, so the JSON fetch
+      // above yields nothing). Fall back to the primary Bangladesh
+      // catalogue, mapped to the raw channel shape the frontend expects.
+      // Entries with only a YouTube source are skipped: that shape carries
+      // a single stream URL.
+      const primary = await safeFetchJson<
+        Array<{
+          nanoid?: string;
+          name?: string;
+          sources?: { streams?: string[] };
+        }>
+      >(PRIMARY_BD_CHANNELS_URL);
+      if (Array.isArray(primary)) {
+        channels = primary.flatMap((entry, idx) => {
+          const url = entry?.sources?.streams?.find(
+            (u) => typeof u === 'string' && u.startsWith('http'),
+          );
+          if (!entry?.name || !url) return [];
+          return [
+            {
+              id: `bd-${entry.nanoid || idx + 1}`,
+              name: entry.name,
+              cat: 'bangladesh',
+              url,
+            },
+          ];
+        });
+      }
+    }
+
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      channels: Array.isArray(catalog?.channels) ? catalog.channels : [],
+      channels,
       sonylivMatches: Array.isArray(sonyliv?.matches) ? sonyliv.matches : [],
       fancodeMatches: Array.isArray(fancode?.matches) ? fancode.matches : [],
     });
