@@ -8,10 +8,11 @@ Three applications built from UA Stream:
 | Android TV | `ua-stream-android-tv.apk` | Android TV / Google TV |
 | Android mobile | `ua-stream-android-mobile.apk` | Android phone / tablet |
 
-Download them from the repository's **Releases** page (`apps-v1.0.0`), or from the
-**Build Apps** workflow artifacts. The workflow
-`.github/workflows/build-apps.yml` rebuilds all three on every relevant push to
-`main` and updates the release.
+The built files are provided as downloads alongside this project. To rebuild the
+Android apps yourself, install JDK 17 and the Android SDK (platform 34), then run
+`gradle :app:assembleTvDebug :app:assembleMobileDebug` inside `android/`. The
+Samsung package is the built web app (`dist/`) zipped with `public/config.xml`
+as `ua-stream-samsung.wgt`.
 
 ## Android TV
 
