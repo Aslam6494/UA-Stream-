@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Snake body segments (the queue) -->
+    <path android:fillColor="#2ECC71" android:pathData="M18,66h16v16h-16z" />
+    <path android:fillColor="#2ECC71" android:pathData="M36,66h16v16h-16z" />
+    <path android:fillColor="#2ECC71" android:pathData="M54,66h16v16h-16z" />
+    <path android:fillColor="#2ECC71" android:pathData="M54,48h16v16h-16z" />
+    <!-- Head -->
+    <path android:fillColor="#FFD166" android:pathData="M72,48h16v16h-16z" />
+    <!-- Food -->
+    <path android:fillColor="#FF4757" android:pathData="M80,24m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
+</vector>
