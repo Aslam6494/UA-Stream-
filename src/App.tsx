@@ -3,7 +3,14 @@ import { ChannelDrawer } from './components/ChannelDrawer';
 import { LivePlayer } from './components/LivePlayer';
 import { SplashScreen } from './components/SplashScreen';
 import { VirtualRemote } from './components/VirtualRemote';
-import { fetchAllSourcesLineup, saveCachedChannels } from './services/streamDirectory';
+import {
+  fetchAllSourcesLineup,
+  fetchWithTimeout,
+  getApiUrl,
+  loadCachedChannels,
+  saveCachedChannels,
+} from './services/streamDirectory';
+import { APP_VERSION } from './version';
 import type { DrawerFilter, FocusZone, ThemeMode, TvChannel } from './types/tv';
 import {
   exitTizenAppIfSupported,
@@ -12,6 +19,28 @@ import {
 } from './utils/tizenRemote';
 
 const VOLUME_STORAGE_KEY = 'ua_stream_volume';
+const MUTE_STORAGE_KEY = 'ua_stream_muted';
+const FAVOURITES_STORAGE_KEY = 'ua_stream_favourites_v1';
+const RECENTS_STORAGE_KEY = 'ua_stream_recents_v1';
+const SEEN_VERSION_KEY = 'ua_stream_seen_version';
+
+function loadIdList(key: string): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) ?? '[]') as unknown;
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function isNewerVersion(remote: string, local: string): boolean {
+  const a = remote.split('.').map((n) => parseInt(n, 10) || 0);
+  const b = local.split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
+}
 const THEME_STORAGE_KEY = 'ua_stream_theme';
 const IDLE_HIDE_MS = 3000;
 
@@ -52,7 +81,15 @@ export default function App() {
     }
     return 85;
   });
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState<boolean>(() => {
+    try { return localStorage.getItem(MUTE_STORAGE_KEY) === '1'; } catch { return false; }
+  });
+  const [favouriteIds, setFavouriteIds] = useState<string[]>(() => loadIdList(FAVOURITES_STORAGE_KEY));
+  const [recentIds, setRecentIds] = useState<string[]>(() => loadIdList(RECENTS_STORAGE_KEY));
+  const [lastChannelId, setLastChannelId] = useState<string | null>(null);
+  const [sleepMinutes, setSleepMinutes] = useState(0);
+  const [updateVersion, setUpdateVersion] = useState<string | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -91,6 +128,62 @@ export default function App() {
       // ignore
     }
   }, [volume]);
+
+  useEffect(() => {
+    try { localStorage.setItem(MUTE_STORAGE_KEY, isMuted ? '1' : '0'); } catch { /* ignore */ }
+  }, [isMuted]);
+  useEffect(() => {
+    try { localStorage.setItem(FAVOURITES_STORAGE_KEY, JSON.stringify(favouriteIds)); } catch { /* ignore */ }
+  }, [favouriteIds]);
+  useEffect(() => {
+    try { localStorage.setItem(RECENTS_STORAGE_KEY, JSON.stringify(recentIds)); } catch { /* ignore */ }
+  }, [recentIds]);
+
+  // Sleep timer: pause playback when it expires.
+  useEffect(() => {
+    if (!sleepMinutes) return;
+    const t = window.setTimeout(() => { setIsPlaying(false); setSleepMinutes(0); }, sleepMinutes * 60_000);
+    return () => window.clearTimeout(t);
+  }, [sleepMinutes]);
+
+  // Auto-update: poll /api/version; installed apps learn about new releases
+  // and can clear caches + reload without reinstalling.
+  useEffect(() => {
+    const endpoint = getApiUrl('/api/version');
+    if (!endpoint) return; // file:// Tizen bundled mode: no server to ask
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const res = await fetchWithTimeout(endpoint, { cache: 'no-store' }, 6000);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { version?: string };
+        if (data.version && isNewerVersion(data.version, APP_VERSION)) {
+          setUpdateVersion(data.version);
+        } else if (data.version) {
+          try { localStorage.setItem(SEEN_VERSION_KEY, data.version); } catch { /* ignore */ }
+        }
+      } catch { /* offline: try again next cycle */ }
+    };
+    void check();
+    const interval = window.setInterval(() => void check(), 30 * 60_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void check(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; window.clearInterval(interval); document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
+
+  const applyUpdate = useCallback(async () => {
+    try {
+      // Drop stale channel cache + Cache Storage; keep favourites/recents/volume.
+      localStorage.removeItem('ua_stream_cached_channels_v2');
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch { /* ignore */ }
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', updateVersion ?? String(Date.now()));
+    window.location.replace(url.toString());
+  }, [updateVersion]);
 
   // Register Samsung Tizen OS Hardware Remote Keys
   useEffect(() => {
@@ -170,7 +263,16 @@ export default function App() {
 
   // Load Channels from CHANNELS_URL (with localStorage fallback)
   const loadChannels = useCallback(async () => {
-    setIsLoadingLineup(true);
+    // Render the cached lineup instantly; refresh in the background so the
+    // list never sits on an endless loading screen.
+    const cached = loadCachedChannels();
+    if (cached.length > 0) {
+      setAllChannels((prev) => (prev.length > 0 ? prev : cached));
+      setActiveChannel((prev) => prev ?? cached.find((c) => c.group === 'bangladesh') ?? cached[0] ?? null);
+      setIsLoadingLineup(false);
+    } else {
+      setIsLoadingLineup(true);
+    }
     setLoadError(null);
     try {
       const channels = await fetchAllSourcesLineup();
@@ -197,8 +299,14 @@ export default function App() {
   // Filtered channels inside slide-over drawer
   const visibleChannels = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return allChannels.filter((ch) => {
-      if (drawerFilter !== 'all' && ch.group !== drawerFilter) return false;
+    const pool =
+      drawerFilter === 'favourites'
+        ? allChannels.filter((ch) => favouriteIds.includes(ch.id))
+        : drawerFilter === 'recent'
+          ? recentIds.map((id) => allChannels.find((ch) => ch.id === id)).filter((ch): ch is TvChannel => Boolean(ch))
+          : allChannels;
+    return pool.filter((ch) => {
+      if (drawerFilter !== 'all' && drawerFilter !== 'favourites' && drawerFilter !== 'recent' && ch.group !== drawerFilter) return false;
       if (!q) return true;
       return (
         ch.name.toLowerCase().includes(q) ||
@@ -208,7 +316,7 @@ export default function App() {
         String(ch.number) === q
       );
     });
-  }, [allChannels, drawerFilter, searchQuery]);
+  }, [allChannels, drawerFilter, searchQuery, favouriteIds, recentIds]);
 
   useEffect(() => {
     if (visibleChannels.length === 0) setFocusedIndex(0);
@@ -218,7 +326,11 @@ export default function App() {
   // Tune a specific channel
   const tuneChannel = useCallback(
     (channel: TvChannel, listIndex?: number) => {
-      setActiveChannel(channel);
+      setActiveChannel((prev) => {
+        if (prev && prev.id !== channel.id) setLastChannelId(prev.id);
+        return channel;
+      });
+      setRecentIds((prev) => [channel.id, ...prev.filter((id) => id !== channel.id)].slice(0, 12));
       setSourceIndex(0);
       setIsPlaying(true);
       if (typeof listIndex === 'number') {
@@ -275,6 +387,26 @@ export default function App() {
     },
     [allChannels, activeChannel],
   );
+
+  const toggleFavourite = useCallback(() => {
+    if (!activeChannel) return;
+    setFavouriteIds((prev) =>
+      prev.includes(activeChannel.id)
+        ? prev.filter((id) => id !== activeChannel.id)
+        : [activeChannel.id, ...prev],
+    );
+    wakeControls();
+  }, [activeChannel, wakeControls]);
+
+  const goLastChannel = useCallback(() => {
+    const target = allChannels.find((c) => c.id === lastChannelId);
+    if (target) tuneChannel(target);
+  }, [allChannels, lastChannelId, tuneChannel]);
+
+  const cycleSleepTimer = useCallback(() => {
+    setSleepMinutes((prev) => (prev === 0 ? 15 : prev === 15 ? 30 : prev === 30 ? 60 : 0));
+    wakeControls();
+  }, [wakeControls]);
 
   // Channel Up / Down zapping
   const zapChannel = useCallback(
@@ -550,6 +682,16 @@ export default function App() {
         toggleTheme();
         return;
       }
+      if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        toggleFavourite();
+        return;
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        goLastChannel();
+        return;
+      }
       if (code === TIZEN_KEYS.COLOR_BLUE || e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         void toggleFullscreen();
@@ -626,6 +768,8 @@ export default function App() {
     handleDpadOk,
     handleVolumeStep,
     handleToggleMute,
+    toggleFavourite,
+    goLastChannel,
   ]);
 
   return (
@@ -661,6 +805,12 @@ export default function App() {
         onStreamHealthy={handleStreamHealthy}
         onStartupStreamFailed={handleStartupStreamFailed}
         onChannelOffline={handleChannelOffline}
+        isFavourite={Boolean(activeChannel && favouriteIds.includes(activeChannel.id))}
+        onToggleFavourite={toggleFavourite}
+        hasLastChannel={Boolean(lastChannelId)}
+        onLastChannel={goLastChannel}
+        sleepMinutes={sleepMinutes}
+        onCycleSleepTimer={cycleSleepTimer}
       />
 
       <ChannelDrawer
@@ -686,7 +836,19 @@ export default function App() {
         error={loadError}
         onRetry={() => void loadChannels()}
         searchInputRef={searchInputRef}
+        favouriteIds={favouriteIds}
       />
+
+      {updateVersion && !updateDismissed && (
+        <div className="ua-fade-up fixed z-50 left-1/2 -translate-x-1/2 bottom-24 xl:bottom-36 w-[92vw] max-w-md ua-glass rounded-3xl p-4 xl:p-5 text-white" role="alert">
+          <p className="font-display font-bold text-base xl:text-xl">Update available — v{updateVersion}</p>
+          <p className="mt-1 text-sm xl:text-base text-slate-200">A new UA Stream is ready. Update now, no reinstall needed.</p>
+          <div className="mt-3 flex gap-2.5">
+            <button type="button" onClick={() => void applyUpdate()} className="ua-btn px-5 py-2.5 min-h-[44px] rounded-2xl bg-rose-600 font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white">Update now</button>
+            <button type="button" onClick={() => setUpdateDismissed(true)} className="ua-btn px-5 py-2.5 min-h-[44px] rounded-2xl bg-white/10 font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500">Later</button>
+          </div>
+        </div>
+      )}
 
       <VirtualRemote
         isOpen={remoteOpen}

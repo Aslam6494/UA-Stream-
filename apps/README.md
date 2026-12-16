@@ -58,3 +58,15 @@ Rangdhonu catalogue may be unavailable if that source blocks the request.
   (`com.aslamhossain.uastream.tv` / `com.aslamhossain.uastream`).
 - `public/config.xml` — Samsung Tizen application descriptor, packaged with the
   built web app (`dist/`) into the `.wgt`.
+
+## Auto-update (v2.0+)
+
+The server exposes `GET /api/version` (never cached) and serves `index.html`
+with no-cache headers. The web app checks the version on load, every
+30 minutes, and when it returns to the foreground. If a newer version is
+deployed, Android TV/mobile apps (which load the live site) show an
+"Update available" banner; tapping **Update now** clears stale caches
+(keeping favourites, recents and volume) and reloads the new release — no
+APK reinstall needed. The bundled Samsung `.wgt` cannot self-update this
+way; rebuild/reinstall it, or use a hosted-mode build that loads the live
+site, to receive updates automatically.

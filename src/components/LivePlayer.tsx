@@ -9,8 +9,12 @@ import {
   Moon,
   Pause,
   Play,
+  History,
+  PictureInPicture2,
   Radio,
   Ratio,
+  Star,
+  Timer,
   RefreshCw,
   SlidersHorizontal,
   Sun,
@@ -53,6 +57,12 @@ interface LivePlayerProps {
   onStreamHealthy: () => void;
   onStartupStreamFailed: () => boolean;
   onChannelOffline?: (channelId: string) => boolean;
+  isFavourite?: boolean;
+  onToggleFavourite?: () => void;
+  hasLastChannel?: boolean;
+  onLastChannel?: () => void;
+  sleepMinutes?: number;
+  onCycleSleepTimer?: () => void;
 }
 
 function resolvePlaybackUrl(rawUrl: string, useOptionalRelay: boolean): string {
@@ -101,6 +111,12 @@ export function LivePlayer({
   onStreamHealthy,
   onStartupStreamFailed,
   onChannelOffline,
+  isFavourite = false,
+  onToggleFavourite,
+  hasLastChannel = false,
+  onLastChannel,
+  sleepMinutes = 0,
+  onCycleSleepTimer,
 }: LivePlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -710,7 +726,7 @@ export function LivePlayer({
       {/* Top Auto-Hiding OSD Header Bar (1920x1080 TV Safe Margins) */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`absolute top-0 inset-x-0 z-20 p-4 sm:p-6 lg:p-10 xl:p-12 bg-gradient-to-b from-black/92 via-black/60 to-transparent transition-opacity duration-200 ${
+        className={`absolute top-0 inset-x-0 z-20 p-4 sm:p-6 lg:p-10 xl:p-12 bg-gradient-to-b from-[#05070d]/95 via-[#05070d]/55 to-transparent transition-opacity duration-200 ${
           controlsVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
@@ -733,15 +749,26 @@ export function LivePlayer({
                         ·
                       </span>
                       <span className="hidden sm:inline-flex items-center gap-2 font-mono text-xs xl:text-base font-semibold text-white">
-                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                        <span className="ua-live-dot w-2.5 h-2.5 rounded-full bg-rose-500" />
                         <span>LIVE</span>
                       </span>
                     </>
                   )}
                 </div>
-                <h1 className="font-display text-lg sm:text-2xl xl:text-4xl font-bold text-white truncate">
-                  {channel.name}
-                </h1>
+                <div className="flex items-center gap-3 min-w-0">
+                  {channel.logo && (
+                    <img
+                      src={channel.logo}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      className="hidden sm:block h-9 xl:h-12 max-w-[96px] object-contain rounded-lg bg-white/10 p-1"
+                    />
+                  )}
+                  <h1 className="font-display text-lg sm:text-2xl xl:text-4xl font-bold text-white truncate drop-shadow">
+                    {channel.name}
+                  </h1>
+                </div>
               </div>
             )}
           </div>
@@ -755,7 +782,7 @@ export function LivePlayer({
               className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] xl:min-h-[56px] xl:px-5 rounded-xl border-2 text-xs sm:text-sm xl:text-lg font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500 ${
                 drawerOpen
                   ? 'bg-rose-600 border-rose-400 text-white'
-                  : 'bg-black/70 border-white/20 text-white backdrop-blur-md'
+                  : 'ua-glass text-white'
               }`}
             >
               <Radio className="w-4 h-4 xl:w-5 xl:h-5" />
@@ -769,7 +796,7 @@ export function LivePlayer({
               className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] xl:min-h-[56px] xl:px-5 rounded-xl border-2 text-xs sm:text-sm xl:text-lg font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500 ${
                 remoteOpen
                   ? 'bg-rose-600 border-rose-400 text-white'
-                  : 'bg-black/70 border-white/20 text-white backdrop-blur-md'
+                  : 'ua-glass text-white'
               }`}
             >
               <SlidersHorizontal className="w-4 h-4 xl:w-5 xl:h-5" />
@@ -780,7 +807,7 @@ export function LivePlayer({
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-xl border-2 border-white/20 bg-black/70 text-white backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+              className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 xl:w-5 xl:h-5 text-amber-400" />
@@ -796,7 +823,7 @@ export function LivePlayer({
       {channel && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`absolute bottom-0 inset-x-0 z-20 p-4 sm:p-6 lg:p-10 xl:p-12 bg-gradient-to-t from-black/94 via-black/65 to-transparent transition-opacity duration-200 ${
+          className={`absolute bottom-0 inset-x-0 z-20 p-4 sm:p-6 lg:p-10 xl:p-12 bg-gradient-to-t from-[#05070d]/96 via-[#05070d]/60 to-transparent transition-opacity duration-200 ${
             controlsVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
@@ -807,7 +834,7 @@ export function LivePlayer({
                 type="button"
                 onClick={onPrevChannel}
                 aria-label="Previous Channel"
-                className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-xl bg-white/15 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
               >
                 <ChevronLeft className="w-5 h-5 xl:w-6 xl:h-6" />
               </button>
@@ -817,7 +844,7 @@ export function LivePlayer({
                   type="button"
                   onClick={() => onPlayingChange(!isPlaying)}
                   aria-label={isPlaying ? 'Pause' : 'Play'}
-                  className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-xl bg-white/15 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                  className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
                 >
                   {isPlaying ? (
                     <Pause className="w-5 h-5 xl:w-6 xl:h-6" />
@@ -831,7 +858,7 @@ export function LivePlayer({
                 type="button"
                 onClick={onNextChannel}
                 aria-label="Next Channel"
-                className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-xl bg-white/15 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
               >
                 <ChevronRight className="w-5 h-5 xl:w-6 xl:h-6" />
               </button>
@@ -842,7 +869,7 @@ export function LivePlayer({
                     type="button"
                     onClick={onToggleMute}
                     aria-label={isMuted ? 'Unmute' : 'Mute'}
-                    className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-xl bg-white/15 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                    className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
                   >
                     {isMuted || volume === 0 ? (
                       <VolumeX className="w-5 h-5 xl:w-6 xl:h-6 text-rose-400" />
@@ -904,11 +931,57 @@ export function LivePlayer({
                 </button>
               )}
 
+              {onToggleFavourite && (
+                <button
+                  type="button"
+                  onClick={onToggleFavourite}
+                  aria-label={isFavourite ? 'Remove from favourites' : 'Add to favourites'}
+                  aria-pressed={isFavourite}
+                  className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                >
+                  <Star className={`w-5 h-5 xl:w-6 xl:h-6 ${isFavourite ? 'fill-amber-400 text-amber-400' : ''}`} />
+                </button>
+              )}
+              {onLastChannel && (
+                <button
+                  type="button"
+                  onClick={onLastChannel}
+                  disabled={!hasLastChannel}
+                  aria-label="Last channel"
+                  className="hidden sm:flex min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer disabled:opacity-40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                >
+                  <History className="w-5 h-5 xl:w-6 xl:h-6" />
+                </button>
+              )}
+              {onCycleSleepTimer && (
+                <button
+                  type="button"
+                  onClick={onCycleSleepTimer}
+                  aria-label="Sleep timer"
+                  className="hidden md:inline-flex items-center gap-1.5 px-3 min-h-[44px] xl:min-h-[56px] rounded-2xl ua-glass ua-btn text-xs xl:text-base font-medium text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                >
+                  <Timer className={`w-5 h-5 ${sleepMinutes ? 'text-amber-400' : ''}`} />
+                  <span>{sleepMinutes ? `${sleepMinutes}m` : 'Sleep'}</span>
+                </button>
+              )}
+              {activeSource?.type !== 'youtube' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const v = videoRef.current as (HTMLVideoElement & { requestPictureInPicture?: () => Promise<void> }) | null;
+                    if (v?.requestPictureInPicture) void v.requestPictureInPicture().catch(() => undefined);
+                  }}
+                  aria-label="Picture in picture"
+                  className="hidden sm:flex min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                >
+                  <PictureInPicture2 className="w-5 h-5 xl:w-6 xl:h-6" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onToggleFullscreen}
                 aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-xl bg-white/15 text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
+                className="min-w-[44px] min-h-[44px] xl:min-w-[56px] xl:min-h-[56px] flex items-center justify-center rounded-2xl ua-glass ua-btn text-white cursor-pointer focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-rose-500"
               >
                 {isFullscreen ? (
                   <Minimize className="w-5 h-5 xl:w-6 xl:h-6" />

@@ -4,7 +4,7 @@ export type FocusZone = 'stage' | 'drawer' | 'remote';
 
 export type ChannelGroup = 'bangladesh' | 'indian-bangla' | 'sports' | 'entertainment' | 'global';
 
-export type DrawerFilter = 'all' | ChannelGroup;
+export type DrawerFilter = 'all' | 'favourites' | 'recent' | ChannelGroup;
 
 export interface StreamSource {
   type: 'hls' | 'mpegts' | 'youtube' | 'token';
