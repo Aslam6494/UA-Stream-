@@ -10,6 +10,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
+
+// Release version. Bump together with APP_VERSION in src/version.ts.
+// Installed Android/Samsung apps poll GET /api/version and compare it with
+// the version bundled in the page they loaded; a newer version triggers
+// their update banner / cache-clear reload, so updates reach every app
+// without reinstalling.
+const APP_VERSION = '2.0.0';
+const APP_BUILD_TIME = '2026-12-16';
 const BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -251,6 +259,20 @@ async function startServer() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
     res.status(204).end();
+  });
+
+  // Auto-update check for installed apps (Android TV/mobile WebViews and
+  // hosted Samsung builds). Never cached, so apps always see the truth.
+  app.get('/api/version', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.json({
+      version: APP_VERSION,
+      buildTime: APP_BUILD_TIME,
+      minAppVersion: '1.0.0',
+      message: 'UA Stream 2.0 — professional player, favourites, recents and auto-update.',
+      updateUrl: '/',
+    });
   });
 
   // Direct download for the pre-built Samsung Tizen TV static package
@@ -541,10 +563,23 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    // Hashed build assets may cache forever; index.html must never cache,
+    // otherwise installed WebView apps keep loading the old release.
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      }),
+    );
     app.get('/{*splat}', (_req: Request, res: Response) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build output not found');

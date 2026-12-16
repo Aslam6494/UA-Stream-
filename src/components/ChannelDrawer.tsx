@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { RefreshCw, Search, Tv, X } from 'lucide-react';
+import { RefreshCw, Search, Star, Tv, X } from 'lucide-react';
 import type { DrawerFilter, TvChannel } from '../types/tv';
 import { UaStreamLogo } from './UaStreamLogo';
 
@@ -19,10 +19,13 @@ interface ChannelDrawerProps {
   error: string | null;
   onRetry: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
+  favouriteIds?: string[];
 }
 
 const DRAWER_TABS: Array<{ id: DrawerFilter; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'favourites', label: '★ Favourites' },
+  { id: 'recent', label: 'Recent' },
   { id: 'bangladesh', label: 'Bangladesh' },
   { id: 'indian-bangla', label: 'Indian Bangla' },
   { id: 'sports', label: 'Sports' },
@@ -70,6 +73,7 @@ export function ChannelDrawer({
   error,
   onRetry,
   searchInputRef,
+  favouriteIds = [],
 }: ChannelDrawerProps) {
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -94,7 +98,7 @@ export function ChannelDrawer({
       <aside
         aria-label="Channel Switcher Drawer"
         aria-hidden={!isOpen}
-        className={`fixed inset-y-0 left-0 z-40 w-[88vw] max-w-[420px] xl:max-w-[540px] xl:py-6 xl:pl-6 flex flex-col border-r border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#0E1219]/96 backdrop-blur-xl shadow-2xl transition-transform duration-200 ease-out ${
+        className={`fixed inset-y-0 left-0 z-40 w-[88vw] max-w-[420px] xl:max-w-[540px] xl:py-6 xl:pl-6 flex flex-col border-r border-slate-200 dark:border-white/15 bg-white/95 dark:bg-[#0a0e18]/95 backdrop-blur-xl shadow-2xl transition-transform duration-200 ease-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -181,7 +185,7 @@ export function ChannelDrawer({
               {Array.from({ length: 9 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="h-[64px] xl:h-[76px] rounded-xl bg-slate-100 dark:bg-white/5 animate-pulse"
+                  className="h-[64px] xl:h-[76px] rounded-2xl ua-skeleton"
                 />
               ))}
             </div>
@@ -214,7 +218,7 @@ export function ChannelDrawer({
                   }}
                   type="button"
                   onClick={() => onSelectChannel(ch, idx)}
-                  className={`w-full min-h-[64px] xl:min-h-[78px] px-4 xl:px-5 py-3 flex items-center gap-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none ${
+                  className={`ua-channel-card w-full min-h-[64px] xl:min-h-[78px] px-4 xl:px-5 py-3 flex items-center gap-3.5 text-left transition-colors cursor-pointer focus-visible:outline-none ${
                     isFocused
                       ? 'bg-rose-600/20 dark:bg-rose-500/25 ring-4 ring-inset ring-rose-500 border-l-4 border-l-rose-500'
                       : isActive
@@ -246,11 +250,17 @@ export function ChannelDrawer({
                       >
                         {ch.name}
                       </span>
-                      {isActive && (
-                        <span className="font-mono text-[10px] xl:text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400 shrink-0">
-                          On Air
-                        </span>
-                      )}
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        {favouriteIds.includes(ch.id) && (
+                          <Star className="w-4 h-4 fill-amber-400 text-amber-400" aria-label="Favourite" />
+                        )}
+                        {isActive && (
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] xl:text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                            <span className="ua-live-dot w-2 h-2 rounded-full bg-rose-500" />
+                            On Air
+                          </span>
+                        )}
+                      </span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-1.5 text-xs xl:text-sm text-slate-500 dark:text-slate-400 truncate">
                       <span className="truncate">{ch.groupLabel}</span>

@@ -15,6 +15,30 @@ export const CHANNELS_URL =
 
 const CHANNELS_CACHE_KEY = 'ua_stream_cached_channels_v2';
 
+/**
+ * fetch() with a hard timeout. Older Tizen WebViews lack AbortSignal.timeout,
+ * so use AbortController + setTimeout. A hanging source must never block the
+ * whole channel lineup (the Dec 2026 stuck-loading bug).
+ */
+export async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = 8000,
+): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller
+    ? window.setTimeout(() => controller.abort(), timeoutMs)
+    : null;
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: controller ? controller.signal : init.signal,
+    });
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+  }
+}
+
 const CHITRABANI_M3U_URL = 'https://tv.chitrabani24.com/trail.m3u';
 
 const RANGDHONU_WORKER_BASES = [
@@ -657,7 +681,7 @@ function parseGenericJsonChannels(payload: unknown): Omit<TvChannel, 'number'>[]
  */
 async function fetchPrimaryChannelsFromUrl(): Promise<Omit<TvChannel, 'number'>[]> {
   try {
-    const res = await fetch(CHANNELS_URL, { cache: 'no-store' });
+    const res = await fetchWithTimeout(CHANNELS_URL, { cache: 'no-store' }, 8000);
     if (!res.ok) return [];
     const text = await res.text();
     const trimmed = text.trimStart();
@@ -681,7 +705,7 @@ async function fetchChitrabaniChannels(): Promise<Omit<TvChannel, 'number'>[]> {
     const targetUrl = `${CHITRABANI_M3U_URL}?t=${Date.now()}`;
     let res: Response | null = null;
     try {
-      res = await fetch(targetUrl);
+      res = await fetchWithTimeout(targetUrl, {}, 4000);
     } catch {
       res = null;
     }
@@ -689,7 +713,7 @@ async function fetchChitrabaniChannels(): Promise<Omit<TvChannel, 'number'>[]> {
     if (!res || !res.ok) {
       const proxyEndpoint = getApiUrl(`/api/proxy?url=${encodeURIComponent(CHITRABANI_M3U_URL)}`);
       if (proxyEndpoint) {
-        res = await fetch(proxyEndpoint).catch(() => null);
+        res = await fetchWithTimeout(proxyEndpoint, {}, 4000).catch(() => null);
       }
     }
     if (!res || !res.ok) return [];
@@ -743,11 +767,11 @@ async function fetchRangdhonuChannels(): Promise<Omit<TvChannel, 'number'>[]> {
   const aggregateEndpoint = getApiUrl('/api/sources/rangdhonu');
 
   const [browserCatalog, serverAggregate, directSonyliv, directFancode] = await Promise.all([
-    fetch(RANGDHONU_CATALOG_URL, { cache: 'no-store', credentials: 'omit' })
+    fetchWithTimeout(RANGDHONU_CATALOG_URL, { cache: 'no-store', credentials: 'omit' }, 8000)
       .then((r) => (r.ok ? (r.json() as Promise<{ channels?: RangdhonuRawChannel[] }>) : null))
       .catch(() => null),
     aggregateEndpoint
-      ? fetch(aggregateEndpoint, { cache: 'no-store' })
+      ? fetchWithTimeout(aggregateEndpoint, { cache: 'no-store' }, 10000)
           .then((r) =>
             r.ok
               ? (r.json() as Promise<{
@@ -759,10 +783,10 @@ async function fetchRangdhonuChannels(): Promise<Omit<TvChannel, 'number'>[]> {
           )
           .catch(() => null)
       : Promise.resolve(null),
-    fetch(RANGDHONU_SONYLIV_URL, { cache: 'no-store' })
+    fetchWithTimeout(RANGDHONU_SONYLIV_URL, { cache: 'no-store' }, 8000)
       .then((r) => (r.ok ? (r.json() as Promise<{ matches?: SonylivRawMatch[] }>) : null))
       .catch(() => null),
-    fetch(RANGDHONU_FANCODE_URL, { cache: 'no-store' })
+    fetchWithTimeout(RANGDHONU_FANCODE_URL, { cache: 'no-store' }, 8000)
       .then((r) => (r.ok ? (r.json() as Promise<{ matches?: FancodeRawMatch[] }>) : null))
       .catch(() => null),
   ]);
@@ -871,7 +895,7 @@ export async function resolveChannelSourceUrl(source: StreamSource): Promise<str
   if (!key) throw new Error('Invalid stream key');
 
   try {
-    const res = await fetch(`${base}/api/token/${key}`, {
+    const res = await fetchWithTimeout(`${base}/api/token/${key}`, {
       cache: 'no-store',
       credentials: 'omit',
     });
@@ -887,7 +911,7 @@ export async function resolveChannelSourceUrl(source: StreamSource): Promise<str
     `/api/rangdhonu-token?worker=${encodeURIComponent(worker)}&key=${encodeURIComponent(key)}`,
   );
   if (tokenRelay) {
-    const fallbackRes = await fetch(tokenRelay, { cache: 'no-store' });
+    const fallbackRes = await fetchWithTimeout(tokenRelay, { cache: 'no-store' }, 8000);
     if (fallbackRes.ok) {
       const fallbackData = (await fallbackRes.json()) as { url?: string };
       if (fallbackData.url) return fallbackData.url;
@@ -1063,11 +1087,15 @@ async function verifyAndFilterLiveChannels(channels: TvChannel[]): Promise<TvCha
 
   if (verifyEndpoint) {
     try {
-      const res = await fetch(verifyEndpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urls: urlsToCheck }),
-      });
+      const res = await fetchWithTimeout(
+        verifyEndpoint,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ urls: urlsToCheck }),
+        },
+        12000,
+      );
       if (res.ok) {
         const data = (await res.json()) as { results?: Record<string, boolean> };
         if (data.results) {
@@ -1080,6 +1108,9 @@ async function verifyAndFilterLiveChannels(channels: TvChannel[]): Promise<TvCha
   }
 
   if (!results) {
+    // Server verification unavailable/timed out: only browser-probe a small
+    // set; otherwise return channels unverified rather than blocking forever.
+    if (urlsToCheck.length > 40) return channels;
     results = await verifyUrlsInBrowser(urlsToCheck);
   }
 
@@ -1110,7 +1141,7 @@ export function saveCachedChannels(channels: TvChannel[]): void {
   }
 }
 
-function loadCachedChannels(): TvChannel[] {
+export function loadCachedChannels(): TvChannel[] {
   try {
     const raw = localStorage.getItem(CHANNELS_CACHE_KEY);
     if (!raw) return [];
